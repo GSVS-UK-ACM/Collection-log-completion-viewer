@@ -1,3 +1,9 @@
+<!-- GSVS-REPOSITORY-MIGRATION -->
+> **New repository home:** This project moved from `xboxnuker-rgb/Collection-log-completion-viewer` to
+> [GSVS-UK-ACM/Collection-log-completion-viewer](https://github.com/GSVS-UK-ACM/Collection-log-completion-viewer).
+> Existing GitHub links redirect here. Continue using this repository under its
+> organisation address. Existing local checkouts can keep their folders.
+
 # Collection Log Progress
 
 <img src="icon.png" alt="Plugin icon" width="48" height="48">
