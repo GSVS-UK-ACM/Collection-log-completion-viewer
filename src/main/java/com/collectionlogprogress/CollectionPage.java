@@ -7,10 +7,17 @@ import net.runelite.client.game.ItemVariationMapping;
 
 final class CollectionPage
 {
+    private final int definitionId;
     private final int[][] itemIdsBySlot;
 
     CollectionPage(int[] itemIds)
     {
+        this(-1, itemIds);
+    }
+
+    CollectionPage(int definitionId, int[] itemIds)
+    {
+        this.definitionId = definitionId;
         itemIdsBySlot = new int[itemIds.length][];
         for (int itemIndex = 0; itemIndex < itemIds.length; itemIndex++)
         {
@@ -29,6 +36,11 @@ final class CollectionPage
             }
             itemIdsBySlot[itemIndex] = slotItemIds;
         }
+    }
+
+    int getDefinitionId()
+    {
+        return definitionId;
     }
 
     int getTotal()

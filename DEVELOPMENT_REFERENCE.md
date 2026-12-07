@@ -15,9 +15,13 @@ control can restore native order or place the most- or least-complete pages firs
   large pages.
 - Keeps the five aggregate tab titles on the smooth scale at all times.
 - Offers the same smooth scale for page names as an option, disabled by default.
-- Provides colour pickers for the unstarted, partial and completed anchors.
-- Adds three colour-matched `Hide` checkboxes inside the Collection Log for
-  unstarted, partial and completed pages.
+- Provides colour pickers for the unstarted, partial, completed and custom
+  category colours.
+- Adds four colour-matched `Hide` checkboxes inside the Collection Log. Each
+  category control can be shown or hidden independently; the Sort control has
+  its own visibility setting.
+- Lets players assign pages to Custom from the page-name context menu. Manual
+  assignments are stored in the active RuneLite account profile.
 - Shows `Click Search to load` beneath those controls until the first complete
   snapshot is received.
 - Compacts visible rows and updates the scrollbar when a filter is enabled;
@@ -62,6 +66,8 @@ When using a Jagex Account, follow RuneLite's
 
 RuneLite and RuneScape widgets cannot be validated by unit tests alone. A fresh
 development-client JVM and manual in-game checks are required after Java changes.
+Use [the Custom category handover checklist](docs/MANUAL_CUSTOM_CATEGORY_HANDOVER.md)
+for live account and widget verification.
 
 ## License
 
