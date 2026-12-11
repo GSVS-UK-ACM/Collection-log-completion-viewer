@@ -14,11 +14,14 @@ import net.runelite.api.EnumComposition;
 import net.runelite.api.FontID;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Point;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.ScriptID;
 import net.runelite.api.StructComposition;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.ScriptPreFired;
@@ -31,12 +34,14 @@ import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetPositionMode;
 import net.runelite.api.widgets.WidgetTextAlignment;
 import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.util.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,16 +66,20 @@ public class CollectionLogProgressPlugin extends Plugin
     private static final int EMPTY_SNAPSHOT_WAIT_TICKS = 8;
     private static final int TRANSMIT_SETTLE_TICKS = 2;
     private static final int HIDDEN_ROW_Y = -10_000;
-    private static final int FILTER_COUNT = 3;
+    private static final int FILTER_COUNT = 4;
     private static final int FILTER_UNSTARTED = 0;
     private static final int FILTER_PARTIAL = 1;
     private static final int FILTER_COMPLETED = 2;
+    private static final int FILTER_CUSTOM = 3;
     private static final int FILTER_BUTTON_HEIGHT = 22;
     private static final int FILTER_PROMPT_HEIGHT = 12;
     private static final int FILTER_PROMPT_GAP = 1;
     private static final int FILTER_BUTTON_IDEAL_WIDTH = 56;
     private static final int FILTER_BUTTON_GAP = 4;
     private static final int FILTER_SEARCH_GAP = 5;
+    private static final String CUSTOM_CATEGORY_ACTION = "Add to Custom";
+    private static final String REMOVE_CUSTOM_CATEGORY_ACTION = "Remove from Custom";
+    private static final String MANUAL_ASSIGNMENTS_KEY = "manualCustomPages";
     private static final int FILTER_CONTROLS_PREFERRED_X = 178;
     private static final int FILTER_RIGHT_FALLBACK = 33;
     private static final int RIGHT_HEADER_BUTTON_MIN_WIDTH = 40;
@@ -134,13 +143,15 @@ public class CollectionLogProgressPlugin extends Plugin
     private static final String[] FILTER_NAMES = {
         "Unstarted",
         "Partial",
-        "Completed"
+        "Completed",
+        "Custom"
     };
 
     private static final String[] FILTER_CONFIG_KEYS = {
         "hideUnstartedPages",
         "hidePartialPages",
-        "hideCompletedPages"
+        "hideCompletedPages",
+        "hideCustomPages"
     };
 
     @Inject
@@ -157,6 +168,7 @@ public class CollectionLogProgressPlugin extends Plugin
 
     private final Set<Integer> obtainedItems = new HashSet<>();
     private final Set<Integer> pendingObtainedItems = new HashSet<>();
+    private final Set<Integer> manualCustomPages = new HashSet<>();
     private final List<List<CollectionPage>> pagesByTab = new ArrayList<>();
     private final List<int[]> obtainedCountsByTab = new ArrayList<>();
     private final Map<Widget, WidgetState> originalWidgetStates = new IdentityHashMap<>();
@@ -171,6 +183,7 @@ public class CollectionLogProgressPlugin extends Plugin
     private boolean snapshotLoading;
     private boolean snapshotReady;
     private boolean sidebarApplyQueued;
+    private boolean manualAssignmentsLoaded;
     private int snapshotStartTick = -1;
     private int lastTransmitTick = -1;
 
@@ -185,6 +198,7 @@ public class CollectionLogProgressPlugin extends Plugin
     {
         clientThread.invokeLater(() ->
         {
+            loadManualAssignments();
             loadPageDefinitions();
             if (client.getWidget(InterfaceID.Collection.FRAME) != null)
             {
@@ -243,6 +257,63 @@ public class CollectionLogProgressPlugin extends Plugin
         }
 
         beginSnapshotCapture();
+    }
+
+    @Subscribe
+    public void onMenuOpened(MenuOpened event)
+    {
+        Widget frame = client.getWidget(InterfaceID.Collection.FRAME);
+        if (frame == null || frame.isHidden()
+            || client.getGameState() != GameState.LOGGED_IN || isAnotherPlayersLog())
+        {
+            return;
+        }
+
+        int definitionId = findPageDefinitionIdAt(client.getMouseCanvasPosition());
+        if (definitionId < 0)
+        {
+            return;
+        }
+
+        boolean assigned = manualCustomPages.contains(definitionId);
+        String action = assigned ? REMOVE_CUSTOM_CATEGORY_ACTION : CUSTOM_CATEGORY_ACTION;
+        MenuEntry customEntry = findBlankCollectionEntry(event.getMenuEntries());
+        if (customEntry == null)
+        {
+            customEntry = client.getMenu().createMenuEntry(-1);
+        }
+        customEntry
+            .setOption(action)
+            .setTarget("")
+            .setType(MenuAction.RUNELITE)
+            .onClick(entry ->
+            {
+                if (client.getGameState() == GameState.LOGGED_IN && !isAnotherPlayersLog())
+                {
+                    toggleManualCustomPage(definitionId);
+                }
+            });
+        log.debug("Added {} menu option for Collection Log page {}", action, definitionId);
+    }
+
+    private MenuEntry findBlankCollectionEntry(MenuEntry[] entries)
+    {
+        for (MenuEntry entry : entries)
+        {
+            MenuAction type = entry.getType();
+            if ((type == MenuAction.CC_OP || type == MenuAction.CC_OP_LOW_PRIORITY)
+                && WidgetUtil.componentToInterface(entry.getParam1()) == InterfaceID.COLLECTION
+                && isBlankMenuText(entry.getOption()) && isBlankMenuText(entry.getTarget()))
+            {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private boolean isBlankMenuText(String text)
+    {
+        return text == null || Text.removeTags(text).isBlank();
     }
 
     @Subscribe
@@ -327,9 +398,20 @@ public class CollectionLogProgressPlugin extends Plugin
             || gameState == GameState.HOPPING
             || gameState == GameState.CONNECTION_LOST)
         {
+            manualAssignmentsLoaded = false;
+            manualCustomPages.clear();
             removeFilterControls();
             restoreSidebar();
             resetSnapshot();
+        }
+        else if (gameState == GameState.LOGGED_IN)
+        {
+            manualAssignmentsLoaded = false;
+            clientThread.invokeLater(() ->
+            {
+                loadManualAssignments();
+                applySidebarProgress();
+            });
         }
     }
 
@@ -424,7 +506,7 @@ public class CollectionLogProgressPlugin extends Plugin
                 int itemEnumId = pageStruct.getIntValue(PAGE_ITEM_ENUM_PARAM);
                 EnumComposition itemEnum = client.getEnum(itemEnumId);
                 int[] itemIds = itemEnum == null ? null : itemEnum.getIntVals();
-                pages.add(new CollectionPage(itemIds == null ? new int[0] : itemIds));
+                pages.add(new CollectionPage(pageStructId, itemIds == null ? new int[0] : itemIds));
             }
             pagesByTab.add(Collections.unmodifiableList(pages));
         }
@@ -434,6 +516,10 @@ public class CollectionLogProgressPlugin extends Plugin
 
     private void applySidebarProgress()
     {
+        if (!manualAssignmentsLoaded && client.getLocalPlayer() != null)
+        {
+            loadManualAssignments();
+        }
         if (client.getWidget(InterfaceID.Collection.FRAME) == null)
         {
             return;
@@ -446,13 +532,14 @@ public class CollectionLogProgressPlugin extends Plugin
         }
 
         ensureFilterControls();
-        if (!snapshotReady)
-        {
-            return;
-        }
         if (pagesByTab.isEmpty())
         {
             loadPageDefinitions();
+        }
+        applyManualCustomColours();
+        if (!snapshotReady)
+        {
+            return;
         }
         if (obtainedCountsByTab.size() != pagesByTab.size())
         {
@@ -496,7 +583,8 @@ public class CollectionLogProgressPlugin extends Plugin
                     titleWidget,
                     obtainedCounts[pageIndex],
                     page.getTotal(),
-                    config.smoothColourScale()
+                    config.smoothColourScale(),
+                    manualCustomPages.contains(page.getDefinitionId())
                 );
             }
 
@@ -526,12 +614,51 @@ public class CollectionLogProgressPlugin extends Plugin
                 titleWidget,
                 tabObtainedCounts[tabIndex],
                 tabTotalCounts[tabIndex],
-                true
+                true,
+                false
             );
         }
     }
 
-    private void applyProgress(Widget titleWidget, int obtained, int total, boolean smooth)
+    private void applyManualCustomColours()
+    {
+        if (!config.colourPageNames())
+        {
+            return;
+        }
+
+        int tabCount = Math.min(TITLE_WIDGETS.length, pagesByTab.size());
+        for (int tabIndex = 0; tabIndex < tabCount; tabIndex++)
+        {
+            Widget titleLayer = client.getWidget(TITLE_WIDGETS[tabIndex]);
+            Widget[] titleWidgets = titleLayer == null ? null : titleLayer.getDynamicChildren();
+            if (titleWidgets == null)
+            {
+                continue;
+            }
+
+            List<CollectionPage> pages = pagesByTab.get(tabIndex);
+            int pageCount = Math.min(titleWidgets.length, pages.size());
+            for (int pageIndex = 0; pageIndex < pageCount; pageIndex++)
+            {
+                if (!manualCustomPages.contains(pages.get(pageIndex).getDefinitionId()))
+                {
+                    continue;
+                }
+                Widget titleWidget = titleWidgets[pageIndex];
+                rememberWidget(titleWidget);
+                titleWidget.setTextColor(config.customColour().getRGB());
+            }
+        }
+    }
+
+    private void applyProgress(
+        Widget titleWidget,
+        int obtained,
+        int total,
+        boolean smooth,
+        boolean custom
+    )
     {
         WidgetState original = rememberWidget(titleWidget);
         int percentage = ProgressScale.percentage(obtained, total);
@@ -549,14 +676,16 @@ public class CollectionLogProgressPlugin extends Plugin
         int color = original.textColor;
         if (config.colourPageNames())
         {
-            color = ProgressScale.color(
-                obtained,
-                total,
-                smooth,
-                config.unstartedColour().getRGB(),
-                config.partialColour().getRGB(),
-                config.completedColour().getRGB()
-            );
+            color = custom
+                ? config.customColour().getRGB()
+                : ProgressScale.color(
+                    obtained,
+                    total,
+                    smooth,
+                    config.unstartedColour().getRGB(),
+                    config.partialColour().getRGB(),
+                    config.completedColour().getRGB()
+                );
         }
         if (color != titleWidget.getTextColor())
         {
@@ -637,7 +766,7 @@ public class CollectionLogProgressPlugin extends Plugin
             int total = pages.get(pageIndex).getTotal();
             percentages[pageIndex] = ProgressScale.percentage(obtained, total);
             pageNames[pageIndex] = textState.text;
-            if (shouldHidePage(obtained, total))
+            if (shouldHidePage(pages.get(pageIndex), obtained, total))
             {
                 hideRowWidget(textChild);
                 hideRowWidget(backgroundChild);
@@ -692,8 +821,13 @@ public class CollectionLogProgressPlugin extends Plugin
         updateScrollbar(tabIndex, scrollY);
     }
 
-    private boolean shouldHidePage(int obtained, int total)
+    private boolean shouldHidePage(CollectionPage page, int obtained, int total)
     {
+        if (manualCustomPages.contains(page.getDefinitionId()))
+        {
+            return config.hideCustomPages();
+        }
+
         switch (ProgressState.from(obtained, total))
         {
             case UNSTARTED:
@@ -711,7 +845,8 @@ public class CollectionLogProgressPlugin extends Plugin
     {
         return config.hideUnstartedPages()
             || config.hidePartialPages()
-            || config.hideCompletedPages();
+            || config.hideCompletedPages()
+            || config.hideCustomPages();
     }
 
     private boolean hasActivePageLayout()
@@ -932,13 +1067,28 @@ public class CollectionLogProgressPlugin extends Plugin
         }
 
         int buttonWidth = FILTER_BUTTON_IDEAL_WIDTH;
-        int filterWidth = FILTER_COUNT * buttonWidth + (FILTER_COUNT - 1) * FILTER_BUTTON_GAP;
+        int visibleFilterCount = 0;
+        for (int filterIndex = 0; filterIndex < FILTER_COUNT; filterIndex++)
+        {
+            if (isFilterButtonVisible(filterIndex))
+            {
+                visibleFilterCount++;
+            }
+        }
+        int filterWidth = visibleFilterCount == 0
+            ? 0
+            : visibleFilterCount * buttonWidth + (visibleFilterCount - 1) * FILTER_BUTTON_GAP;
+        boolean showOrderButton = config.showSortButton();
+        int controlsWidth = filterWidth
+            + (showOrderButton && filterWidth > 0 ? FILTER_BUTTON_GAP : 0)
+            + (showOrderButton ? ORDER_BUTTON_WIDTH : 0);
         int filterRight = findRightHeaderOffset(universe, y);
-        int filterX = universe.getWidth() - filterRight - filterWidth;
-        int minimumFilterX = orderX + ORDER_BUTTON_WIDTH + FILTER_BUTTON_GAP;
-        filterX = Math.max(minimumFilterX, filterX);
+        int controlsX = Math.max(orderX, universe.getWidth() - filterRight - controlsWidth);
+        int filterX = controlsX + (showOrderButton
+            ? ORDER_BUTTON_WIDTH + (filterWidth > 0 ? FILTER_BUTTON_GAP : 0)
+            : 0);
 
-        int totalHeight = FILTER_BUTTON_HEIGHT;
+        int totalHeight = visibleFilterCount > 0 || showOrderButton ? FILTER_BUTTON_HEIGHT : 0;
         if (!snapshotReady)
         {
             totalHeight += FILTER_PROMPT_GAP + FILTER_PROMPT_HEIGHT;
@@ -954,13 +1104,27 @@ public class CollectionLogProgressPlugin extends Plugin
         for (int filterIndex = 0; filterIndex < FILTER_COUNT; filterIndex++)
         {
             FilterButton button = filterButtons[filterIndex];
-            int x = filterX + filterIndex * (buttonWidth + FILTER_BUTTON_GAP);
+            boolean visible = isFilterButtonVisible(filterIndex);
+            int priorVisible = 0;
+            for (int previousIndex = 0; previousIndex < filterIndex; previousIndex++)
+            {
+                if (isFilterButtonVisible(previousIndex))
+                {
+                    priorVisible++;
+                }
+            }
+            int x = filterX + priorVisible * (buttonWidth + FILTER_BUTTON_GAP);
             button.root
-                .setOriginalX(x)
-                .setOriginalY(y)
-                .setOriginalWidth(buttonWidth)
-                .setOriginalHeight(FILTER_BUTTON_HEIGHT)
+                .setOriginalX(visible ? x : 0)
+                .setOriginalY(visible ? y : 0)
+                .setOriginalWidth(visible ? buttonWidth : 0)
+                .setOriginalHeight(visible ? FILTER_BUTTON_HEIGHT : 0)
+                .setHidden(!visible)
                 .revalidate();
+            if (!visible)
+            {
+                continue;
+            }
 
             setBounds(button.frame, 0, 0, buttonWidth, FILTER_BUTTON_HEIGHT);
             setBounds(button.fill, 1, 1, buttonWidth - 2, FILTER_BUTTON_HEIGHT - 2);
@@ -978,10 +1142,11 @@ public class CollectionLogProgressPlugin extends Plugin
         }
 
         orderButton.root
-            .setOriginalX(orderX)
-            .setOriginalY(y)
-            .setOriginalWidth(ORDER_BUTTON_WIDTH)
-            .setOriginalHeight(FILTER_BUTTON_HEIGHT)
+            .setOriginalX(showOrderButton ? controlsX : 0)
+            .setOriginalY(showOrderButton ? y : 0)
+            .setOriginalWidth(showOrderButton ? ORDER_BUTTON_WIDTH : 0)
+            .setOriginalHeight(showOrderButton ? FILTER_BUTTON_HEIGHT : 0)
+            .setHidden(!showOrderButton)
             .revalidate();
         setBounds(orderButton.frame, 0, 0, ORDER_BUTTON_WIDTH, FILTER_BUTTON_HEIGHT);
         setBounds(orderButton.fill, 1, 1, ORDER_BUTTON_WIDTH - 2, FILTER_BUTTON_HEIGHT - 2);
@@ -1001,6 +1166,24 @@ public class CollectionLogProgressPlugin extends Plugin
             filterWidth,
             FILTER_PROMPT_HEIGHT
         );
+        searchPrompt.setHidden(snapshotReady || filterWidth == 0);
+    }
+
+    private boolean isFilterButtonVisible(int filterIndex)
+    {
+        switch (filterIndex)
+        {
+            case FILTER_UNSTARTED:
+                return config.showUnstartedButton();
+            case FILTER_PARTIAL:
+                return config.showPartialButton();
+            case FILTER_COMPLETED:
+                return config.showCompletedButton();
+            case FILTER_CUSTOM:
+                return config.showCustomButton();
+            default:
+                return false;
+        }
     }
 
     private int findRightHeaderOffset(Widget universe, int headerY)
@@ -1046,9 +1229,14 @@ public class CollectionLogProgressPlugin extends Plugin
             return;
         }
 
+        boolean hasVisibleFilter = false;
+        for (int filterIndex = 0; filterIndex < FILTER_COUNT; filterIndex++)
+        {
+            hasVisibleFilter |= isFilterButtonVisible(filterIndex);
+        }
         searchPrompt
             .setTextColor(config.partialColour().getRGB() & 0xFFFFFF)
-            .setHidden(snapshotReady);
+            .setHidden(snapshotReady || !hasVisibleFilter);
     }
 
     private void setBounds(Widget widget, int x, int y, int width, int height)
@@ -1160,6 +1348,8 @@ public class CollectionLogProgressPlugin extends Plugin
                 return config.partialColour().getRGB() & 0xFFFFFF;
             case FILTER_COMPLETED:
                 return config.completedColour().getRGB() & 0xFFFFFF;
+            case FILTER_CUSTOM:
+                return config.customColour().getRGB() & 0xFFFFFF;
             default:
                 throw new IllegalArgumentException("Unknown page filter " + filterIndex);
         }
@@ -1175,6 +1365,8 @@ public class CollectionLogProgressPlugin extends Plugin
                 return config.hidePartialPages();
             case FILTER_COMPLETED:
                 return config.hideCompletedPages();
+            case FILTER_CUSTOM:
+                return config.hideCustomPages();
             default:
                 throw new IllegalArgumentException("Unknown page filter " + filterIndex);
         }
@@ -1186,6 +1378,115 @@ public class CollectionLogProgressPlugin extends Plugin
             CollectionLogProgressConfig.GROUP,
             FILTER_CONFIG_KEYS[filterIndex],
             !isPageFilterEnabled(filterIndex)
+        );
+    }
+
+    private int findPageDefinitionIdAt(Point mouse)
+    {
+        if (pagesByTab.isEmpty())
+        {
+            loadPageDefinitions();
+        }
+
+        int tabCount = Math.min(BACKGROUND_WIDGETS.length, pagesByTab.size());
+        for (int tabIndex = 0; tabIndex < tabCount; tabIndex++)
+        {
+            Widget container = client.getWidget(CONTAINER_WIDGETS[tabIndex]);
+            Widget background = client.getWidget(BACKGROUND_WIDGETS[tabIndex]);
+            if (container == null || container.isHidden() || background == null || background.isHidden()
+                || !container.getBounds().contains(mouse.getX(), mouse.getY()))
+            {
+                continue;
+            }
+
+            Widget[] rows = background.getDynamicChildren();
+            if (rows == null)
+            {
+                continue;
+            }
+
+            List<CollectionPage> pages = pagesByTab.get(tabIndex);
+            int pageCount = Math.min(rows.length, pages.size());
+            for (int pageIndex = 0; pageIndex < pageCount; pageIndex++)
+            {
+                Widget row = rows[pageIndex];
+                // Sorting moves the row while its child index still identifies the native page.
+                if (row != null && !row.isHidden() && row.getBounds().contains(mouse.getX(), mouse.getY()))
+                {
+                    return pages.get(pageIndex).getDefinitionId();
+                }
+            }
+        }
+        return -1;
+    }
+
+    private void toggleManualCustomPage(int definitionId)
+    {
+        if (definitionId < 0)
+        {
+            return;
+        }
+        if (!manualAssignmentsLoaded)
+        {
+            loadManualAssignments();
+        }
+
+        if (!manualCustomPages.add(definitionId))
+        {
+            manualCustomPages.remove(definitionId);
+        }
+        saveManualAssignments();
+        restoreSidebar();
+        applySidebarProgress();
+    }
+
+    private void loadManualAssignments()
+    {
+        if (client.getLocalPlayer() == null)
+        {
+            return;
+        }
+
+        manualCustomPages.clear();
+        String stored = configManager.getRSProfileConfiguration(
+            CollectionLogProgressConfig.GROUP,
+            MANUAL_ASSIGNMENTS_KEY,
+            String.class
+        );
+        if (stored != null && !stored.trim().isEmpty())
+        {
+            for (String value : stored.split(","))
+            {
+                try
+                {
+                    manualCustomPages.add(Integer.parseInt(value.trim()));
+                }
+                catch (NumberFormatException ex)
+                {
+                    log.debug("Ignoring malformed custom page assignment {}", value);
+                }
+            }
+        }
+        manualAssignmentsLoaded = true;
+    }
+
+    private void saveManualAssignments()
+    {
+        List<Integer> orderedIds = new ArrayList<>(manualCustomPages);
+        Collections.sort(orderedIds);
+        StringBuilder stored = new StringBuilder();
+        for (int definitionId : orderedIds)
+        {
+            if (stored.length() > 0)
+            {
+                stored.append(',');
+            }
+            stored.append(definitionId);
+        }
+        configManager.setRSProfileConfiguration(
+            CollectionLogProgressConfig.GROUP,
+            MANUAL_ASSIGNMENTS_KEY,
+            stored.toString()
         );
     }
 

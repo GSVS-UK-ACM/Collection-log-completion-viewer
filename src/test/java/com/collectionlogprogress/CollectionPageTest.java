@@ -2,6 +2,7 @@ package com.collectionlogprogress;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Set;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.game.ItemVariationMapping;
 import org.junit.Test;
@@ -32,6 +33,36 @@ public class CollectionPageTest
             1,
             page.countObtained(new HashSet<>(Arrays.asList(ItemID.WEARABLE_SAW_OFFHAND)))
         );
+    }
+
+    @Test
+    public void countsOnlyChaosFanaticDropsOnItsLogPage()
+    {
+        CollectionPage page = new CollectionPage(new int[] {
+            ItemID.CHAOSELEPET, ItemID.ODIUM_SHARD1, ItemID.MALEDICTION_SHARD1
+        });
+
+        int obtained = page.countObtained(Set.of(
+            ItemID.ODIUM_SHARD1, ItemID.ODIUM_SHARD2, ItemID.MALEDICTION_SHARD3
+        ));
+
+        assertEquals(1, obtained);
+        assertEquals(33, ProgressScale.percentage(obtained, page.getTotal()));
+    }
+
+    @Test
+    public void keepsNumberedWardShardSlotsDistinct()
+    {
+        int[] shards = {
+            ItemID.ODIUM_SHARD1, ItemID.ODIUM_SHARD2, ItemID.ODIUM_SHARD3,
+            ItemID.MALEDICTION_SHARD1, ItemID.MALEDICTION_SHARD2, ItemID.MALEDICTION_SHARD3
+        };
+        CollectionPage page = new CollectionPage(shards);
+
+        for (int shard : shards)
+        {
+            assertEquals(1, page.countObtained(Set.of(shard)));
+        }
     }
 
     @Test

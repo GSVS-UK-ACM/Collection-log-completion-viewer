@@ -112,6 +112,66 @@ public interface CollectionLogProgressConfig extends Config
     }
 
     @ConfigItem(
+        position = 7,
+        keyName = "showUnstartedButton",
+        name = "Show Unstarted filter",
+        description = "Show the in-log button that hides or shows unstarted pages",
+        section = sidebarSection
+    )
+    default boolean showUnstartedButton()
+    {
+        return true;
+    }
+
+    @ConfigItem(
+        position = 8,
+        keyName = "showPartialButton",
+        name = "Show Partial filter",
+        description = "Show the in-log button that hides or shows partially completed pages",
+        section = sidebarSection
+    )
+    default boolean showPartialButton()
+    {
+        return true;
+    }
+
+    @ConfigItem(
+        position = 9,
+        keyName = "showCompletedButton",
+        name = "Show Completed filter",
+        description = "Show the in-log button that hides or shows completed pages",
+        section = sidebarSection
+    )
+    default boolean showCompletedButton()
+    {
+        return true;
+    }
+
+    @ConfigItem(
+        position = 10,
+        keyName = "showCustomButton",
+        name = "Show Custom filter",
+        description = "Show the in-log button that hides or shows custom pages",
+        section = sidebarSection
+    )
+    default boolean showCustomButton()
+    {
+        return true;
+    }
+
+    @ConfigItem(
+        position = 11,
+        keyName = "showSortButton",
+        name = "Show Sort control",
+        description = "Show the in-log completion sort control",
+        section = sidebarSection
+    )
+    default boolean showSortButton()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "hideUnstartedPages",
         name = "Hide unstarted pages",
         description = "In-log filter state for pages with no obtained items",
@@ -140,6 +200,17 @@ public interface CollectionLogProgressConfig extends Config
         hidden = true
     )
     default boolean hideCompletedPages()
+    {
+        return false;
+    }
+
+    @ConfigItem(
+        keyName = "hideCustomPages",
+        name = "Hide custom pages",
+        description = "In-log filter state for manually assigned pages",
+        hidden = true
+    )
+    default boolean hideCustomPages()
     {
         return false;
     }
@@ -178,5 +249,17 @@ public interface CollectionLogProgressConfig extends Config
     default Color completedColour()
     {
         return new Color(13, 193, 13);
+    }
+
+    @ConfigItem(
+        position = 3,
+        keyName = "customColour",
+        name = "Custom",
+        description = "Colour used for pages assigned to the Custom category",
+        section = coloursSection
+    )
+    default Color customColour()
+    {
+        return new Color(185, 112, 255);
     }
 }

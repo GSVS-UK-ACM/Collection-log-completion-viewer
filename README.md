@@ -20,13 +20,21 @@ Find your next Collection Log goal with coloured page names, completion percenta
 - **Colour names** marks unstarted pages red, partial pages orange and completed pages green.
 - **Show percentages** adds whole-number progress to page and tab names. **Show 0%** and **Show 100%** can be switched off separately to reduce clutter.
 - **Smooth colour scale** blends page colours as progress increases; it starts off. When colours are enabled, the five aggregate tab titles always use the smooth scale.
-- Customise the **Unstarted**, **Partial** and **Completed** colours to suit your setup.
+- Customise the **Unstarted**, **Partial**, **Completed** and **Custom** colours to suit your setup.
 
 ![Collection Log Progress sidebar and colour settings](docs/images/collection-log-progress-settings.png)
 
+## Make a Custom category
+
+Right-click a page name in your own Collection Log and choose **Add to Custom**. To return the page to its completion category, right-click it again and choose **Remove from Custom**.
+
+![Right-click a Collection Log page and choose Add to Custom](docs/images/collection-log-progress-custom.png)
+
+Custom pages use the **Custom** colour and can be hidden together with the Custom filter. Assignments are saved per RuneScape account. Completion percentages, tab totals and sort order still use your collected items.
+
 ## Choose what to work on
 
-Use the three colour-matched **Hide** checkboxes inside the Collection Log to hide unstarted, partial or completed pages. The remaining rows close up and your filter choices persist between sessions.
+Use the four colour-matched **Hide** checkboxes inside the Collection Log to hide unstarted, partial, completed or custom pages. The remaining rows close up and your filter choices persist between sessions. Each category button and the Sort control can be hidden independently in the plugin settings.
 
 - Hide completed pages to focus on missing slots.
 - Hide unstarted and completed pages to revisit goals already in progress.
